@@ -2,39 +2,75 @@
 
 namespace Modules\Customer\Providers;
 
-use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\ServiceProvider;
 
 class CustomerServiceProvider extends ServiceProvider
 {
+    public function register(): void
+    {
+        //
+    }
+
     public function boot(): void
     {
-        // 1. Load standard Web routes (Blade views)
-        if (file_exists(__DIR__ . '/../Routes/web.php')) {
-            $this->loadRoutesFrom(__DIR__ . '/../Routes/web.php');
-        }
+        $this->loadModuleViews();
+        $this->loadModuleMigrations();
+        $this->loadModuleRoutes();
+    }
 
-        // 2. Load Versioned API routes
-        $this->registerApiRoutes();
+    // ─────────────────────────────────────────────────────────────
+    // Views
+    // ─────────────────────────────────────────────────────────────
 
-        // 3. Load Migrations
-        if (is_dir(__DIR__ . '/../Database/Migrations')) {
-            $this->loadMigrationsFrom(__DIR__ . '/../Database/Migrations');
-        }
-        
-        // 4. Load Portal Views
-        if (is_dir(__DIR__ . '/../Resources/views')) {
-            $this->loadViewsFrom(__DIR__ . '/../Resources/views', 'customer');
+    protected function loadModuleViews(): void
+    {
+        $views = __DIR__ . '/../Resources/views';
+
+        if (is_dir($views)) {
+            $this->loadViewsFrom($views, 'customer');
         }
     }
 
-    protected function registerApiRoutes(): void
+    // ─────────────────────────────────────────────────────────────
+    // Migrations
+    // ─────────────────────────────────────────────────────────────
+
+    protected function loadModuleMigrations(): void
     {
-        $apiPath = __DIR__ . '/../Routes/api.php';
-        if (file_exists($apiPath)) {
-            Route::prefix('api')
-                ->middleware('api') 
-                ->group($apiPath);
+        $migrations = __DIR__ . '/../Database/Migrations';
+
+        if (is_dir($migrations)) {
+            $this->loadMigrationsFrom($migrations);
+        }
+    }
+
+    // ─────────────────────────────────────────────────────────────
+    // Routes
+    // ─────────────────────────────────────────────────────────────
+
+    protected function loadModuleRoutes(): void
+    {
+        if ($this->app->routesAreCached()) {
+            return;
+        }
+
+        // Web routes — no prefix/middleware wrapper needed; the route file
+        // declares its own (Route::prefix('portal')->middleware('web'))
+        $web = __DIR__ . '/../Routes/web.php';
+        if (file_exists($web)) {
+            $this->loadRoutesFrom($web);
+        }
+
+        // API routes — wrapped in /api prefix + api middleware group.
+        // Must use a closure; group() doesn't accept a file path string.
+        $api = __DIR__ . '/../Routes/api.php';
+        if (file_exists($api)) {
+            Route::middleware('api')
+                ->prefix('api')
+                ->group(function () use ($api) {
+                    require $api;
+                });
         }
     }
 }

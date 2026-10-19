@@ -17,6 +17,7 @@ class PaymentEventServiceProvider extends ServiceProvider
             CreatePaymentFromMpesaTransaction::class,
         ],
         MpesaTransactionFailed::class => [
+            NotifyCustomerMpesaFailed::class,
         ],
       
     ];

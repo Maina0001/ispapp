@@ -1,12 +1,20 @@
 <?php
 
 namespace Modules\Network\Providers;
-
+use Modules\Network\Drivers\RadiusMikroTikDriver;
+use Modules\Network\Interfaces\NetworkDriverInterface;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Facades\Route;
 
 class NetworkServiceProvider extends ServiceProvider
 {
+    public function register(): void
+    {
+        $this->app->bind(
+            NetworkDriverInterface::class,
+            RadiusMikroTikDriver::class,
+        );
+    }
     public function boot(): void
     {
         $this->mapApiRoutes();

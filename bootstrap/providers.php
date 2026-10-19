@@ -13,6 +13,7 @@ return [
     Modules\Network\Providers\NetworkServiceProvider::class,
     Modules\Payments\Providers\PaymentsServiceProvider::class,
     Modules\Payments\Providers\PaymentEventServiceProvider::class,
+    Modules\Notifications\Providers\NotificationEventServiceProvider::class,
    
     Modules\Reporting\Providers\ReportingServiceProvider::class,
 ];
