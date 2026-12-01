@@ -190,20 +190,40 @@ class PortalController extends Controller
      * Redeem a voucher. Stub for now — wire to a Voucher model later.
      */
     public function redeemVoucher(Request $request)
-    {
-        $data = $request->validate([
-            'code' => 'required|string',
-            'mac'  => 'required|string',
-        ]);
+{
+    $data = $request->validate([
+        'code' => 'required|string|min:6',
+        'mac'  => 'required|string',
+    ]);
 
-        // TODO: implement Voucher model + redemption logic.
-        // For now, return a not-implemented error.
+    $tenant = $this->currentTenant();
+
+    try {
+        $payment = app(\Modules\Billing\Services\VoucherService::class)
+            ->redeem($data['code'], $data['mac'], $tenant->id);
 
         return response()->json([
+            'success'  => true,
+            'message'  => 'Voucher accepted. Please reconnect to WiFi in a moment.',
+            'plan_id'  => $payment->plan_id,
+        ]);
+    } catch (\RuntimeException $e) {
+        return response()->json([
             'success' => false,
-            'message' => 'Voucher redemption is not yet available.',
-        ], 501);
+            'message' => $e->getMessage(),
+        ], 422);
+    } catch (\Throwable $e) {
+        \Log::error('Voucher redemption failed', [
+            'code' => $data['code'],
+            'mac'  => $data['mac'],
+            'error' => $e->getMessage(),
+        ]);
+        return response()->json([
+            'success' => false,
+            'message' => 'Could not redeem voucher. Please try again.',
+        ], 500);
     }
+}
 
     /**
      * Reconnect — user has an active subscription but lost their session.

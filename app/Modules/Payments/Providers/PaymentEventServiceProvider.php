@@ -7,7 +7,7 @@ use Modules\Payments\Events\MpesaTransactionCompleted;
 use Modules\Payments\Events\MpesaTransactionFailed;
 use Modules\Payments\Listeners\CreatePaymentFromMpesaTransaction;
 use Modules\Billing\Events\SubscriptionCreated;
-
+use Modules\Payments\Listeners\NotifyCustomerMpesaFailed;
 
 class PaymentEventServiceProvider extends ServiceProvider
 {

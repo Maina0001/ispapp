@@ -7,12 +7,12 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Modules\Payments\Events\MpesaTransactionCompleted;
 use Modules\Payments\Models\MpesaTransaction;
-use illuminate\Queue\InteractsWithQueue;
+use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 
 class ProcessMpesaCallback implements ShouldQueue
 {
-    use Dispatchable, interactsWithQueue, Queueable, SerializesModels;
+    use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
     public int $tries = 3;
 
     public function __construct(protected MpesaTransaction $transaction) {}

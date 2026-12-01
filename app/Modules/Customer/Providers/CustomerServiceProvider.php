@@ -61,6 +61,11 @@ class CustomerServiceProvider extends ServiceProvider
         if (file_exists($web)) {
             $this->loadRoutesFrom($web);
         }
+        $admin = __DIR__ . '/../Routes/admin.php';
+         if (file_exists($admin)) {
+          $this->loadRoutesFrom($admin);
+         
+         }
 
         // API routes — wrapped in /api prefix + api middleware group.
         // Must use a closure; group() doesn't accept a file path string.
@@ -73,4 +78,5 @@ class CustomerServiceProvider extends ServiceProvider
                 });
         }
     }
+    
 }
