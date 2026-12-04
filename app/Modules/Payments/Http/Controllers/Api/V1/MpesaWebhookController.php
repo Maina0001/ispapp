@@ -4,44 +4,52 @@ namespace Modules\Payments\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
-use Modules\Payments\Http\Requests\MpesaCallbackRequest;
-use Modules\Payments\Jobs\ProcessMpesaCallback;
-use Modules\Payments\Interfaces\PaymentRepositoryInterface;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
+use Modules\Payments\Jobs\ProcessMpesaCallback;
+use Modules\Payments\Models\MpesaTransaction;
 
 class MpesaWebhookController extends Controller
 {
-    /**
-     * We inject the Interface, not the Model.
-     * This is the "D" in SOLID (Dependency Inversion).
-     */
-    public function __construct(
-        protected PaymentRepositoryInterface $repository
-    ) {}
-
-    public function handleCallback(MpesaCallbackRequest $request): JsonResponse
+    public function handleCallback(Request $request): JsonResponse
     {
-        // 1. Domain Logging (Keep it specific to the payment channel)
-        Log::channel('mpesa')->info('M-Pesa Webhook Hit', [
-            'checkout_id' => $request->input('Body.stkCallback.CheckoutRequestID')
-        ]);
+        $payload    = $request->all();
+        $checkoutId = data_get($payload, 'Body.stkCallback.CheckoutRequestID');
 
-        // 2. Persist via Repository
-        // The repository handles mapping the raw JSON to the database columns
-        $transaction = $this->repository->storeRawCallback(
-            $request->all(), 
-            $request->route('tenant_id') // Pass if not handled by middleware
-        );
+        Log::channel('mpesa')->info('M-Pesa Webhook Hit', ['checkout_id' => $checkoutId]);
 
-        // 3. Dispatch the Job
-        // We pass only the ID or the Model to keep the queue payload light
-        ProcessMpesaCallback::dispatch($transaction)
-            ->onQueue('payments');
+        // Always respond 200 so Safaricom stops retrying, regardless of our state.
+        $ok = response()->json(['ResultCode' => 0, 'ResultDesc' => 'Accepted']);
 
-        // 4. Immediate Safaricom Response (The "Contract" with Daraja)
-        return response()->json([
-            'ResultCode' => 0,
-            'ResultDesc' => 'Accepted'
-        ], 200);
+        if (! $checkoutId) {
+            Log::channel('mpesa')->warning('Callback missing CheckoutRequestID', [
+                'payload' => $payload,
+            ]);
+            return $ok;
+        }
+
+        $transaction = MpesaTransaction::where('checkout_request_id', $checkoutId)->first();
+
+        if (! $transaction) {
+            Log::channel('mpesa')->warning('Callback for unknown transaction', [
+                'checkout_id' => $checkoutId,
+            ]);
+            return $ok;
+        }
+
+        // Idempotency: Safaricom can retry; don't re-process terminal transactions.
+        if (in_array($transaction->status, ['completed', 'failed'], true)) {
+            Log::channel('mpesa')->info('Callback for already-processed transaction', [
+                'transaction_id' => $transaction->id,
+                'status'         => $transaction->status,
+            ]);
+            return $ok;
+        }
+
+        $transaction->update(['raw_payload' => $payload]);
+
+        ProcessMpesaCallback::dispatch($transaction)->onQueue('payments');
+
+        return $ok;
     }
 }

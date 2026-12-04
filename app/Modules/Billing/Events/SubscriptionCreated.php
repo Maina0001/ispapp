@@ -2,15 +2,14 @@
 
 namespace Modules\Billing\Events;
 
+use Illuminate\Contracts\Events\ShouldDispatchAfterCommit;
+use Illuminate\Foundation\Events\Dispatchable;
 use Illuminate\Queue\SerializesModels;
 use Modules\Billing\Models\Subscription;
 
-/**
- * Fired when a new service subscription record is persisted.
- */
-class SubscriptionCreated
+class SubscriptionCreated implements ShouldDispatchAfterCommit
 {
-    use SerializesModels;
+    use Dispatchable, SerializesModels;
 
     public ?int $tenant_id;
 
