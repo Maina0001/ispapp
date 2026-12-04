@@ -1,11 +1,10 @@
 <?php
 
 namespace Modules\Payments\Events;
-
 use Illuminate\Foundation\Events\Dispatchable;
 use Illuminate\Queue\SerializesModels;
 use Modules\Payments\Models\Payment;
-use illuminate\Contracts\Events\ShouldDispatchAfterCommit;
+use Illuminate\Contracts\Events\ShouldDispatchAfterCommit;
 
 class PaymentReceived implements ShouldDispatchAfterCommit
 {

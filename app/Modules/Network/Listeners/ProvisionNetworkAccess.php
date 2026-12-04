@@ -7,6 +7,7 @@ use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Support\Facades\Log;
 use Modules\Billing\Events\SubscriptionCreated;
 use Modules\Network\Services\ProvisioningService;
+use Throwable;
 
 class ProvisionNetworkAccess implements ShouldQueue
 {
@@ -16,6 +17,9 @@ class ProvisionNetworkAccess implements ShouldQueue
 
     public int $tries = 5;
 
+    /**
+     * @return array<int, int>
+     */
     public function backoff(): array
     {
         return [15, 60, 180, 600, 1800];
@@ -27,24 +31,18 @@ class ProvisionNetworkAccess implements ShouldQueue
 
     public function handle(SubscriptionCreated $event): void
     {
-    
         $subscription = $event->subscription;
         $customer     = $subscription->customer;
         $plan         = $subscription->plan;
 
-        // Guard: subscription must be complete enough to provision
         if (! $customer || ! $plan) {
             Log::error('ProvisionNetworkAccess: subscription is missing customer or plan.', [
                 'subscription_id' => $subscription->id,
                 'customer_id'     => $subscription->customer_id,
                 'plan_id'         => $subscription->plan_id,
             ]);
-            return;
-        }
 
-        // Optional: set tenancy context if you use a tenancy package
-        if ($subscription->tenant_id) {
-            // tenancy()->initialize($subscription->tenant_id);
+            return;
         }
 
         try {
@@ -56,8 +54,8 @@ class ProvisionNetworkAccess implements ShouldQueue
                 'customer_id'     => $customer->id,
                 'plan_id'         => $plan->id,
             ]);
-        } catch (\Throwable $e) {
-            Log::error('ProvisionNetworkAccess: provisioning failed.', [
+        } catch (Throwable $e) {
+            Log::warning('ProvisionNetworkAccess: retrying provisioning job.', [
                 'tenant_id'       => $subscription->tenant_id,
                 'subscription_id' => $subscription->id,
                 'customer_id'     => $customer->id,
@@ -66,12 +64,11 @@ class ProvisionNetworkAccess implements ShouldQueue
                 'error'           => $e->getMessage(),
             ]);
 
-            // Rethrow so the queue retries according to $tries and backoff()
             throw $e;
         }
     }
 
-    public function failed(SubscriptionCreated $event, \Throwable $e): void
+    public function failed(SubscriptionCreated $event, Throwable $e): void
     {
         Log::critical('ProvisionNetworkAccess: permanently failed after retries.', [
             'subscription_id' => $event->subscription->id,
@@ -79,11 +76,5 @@ class ProvisionNetworkAccess implements ShouldQueue
             'plan_id'         => $event->subscription->plan_id,
             'error'           => $e->getMessage(),
         ]);
-
-        // Optional: mark the subscription as failed so billing can react
-        // $event->subscription->update(['status' => 'provisioning_failed']);
-
-        // Optional: notify admins / fire a NetworkProvisioningFailed event
-        // event(new \Modules\Network\Events\ProvisioningFailed($event->subscription, $e));
     }
 }

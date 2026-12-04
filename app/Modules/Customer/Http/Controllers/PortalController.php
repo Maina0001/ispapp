@@ -17,8 +17,8 @@ use Throwable;
 class PortalController extends Controller
 {
     /**
-     * Landing: show the plan catalogue.
-     * MikroTik sends ?mac=...&ip=... — we cache them in the session.
+- Landing: show the plan catalogue.
+- MikroTik sends ?mac=...&ip=... — we cache them in the session.
      */
     public function plans(Request $request)
 {
@@ -49,7 +49,7 @@ class PortalController extends Controller
 }
 
     /**
-     * Fire STK Push. Called via fetch() from the plans page.
+- Fire STK Push. Called via fetch() from the plans page.
      */
     public function checkout(Request $request)
     {
@@ -109,7 +109,7 @@ class PortalController extends Controller
     }
 
     /**
-     * Waiting page — polls /portal/status/{checkoutId} until the payment lands.
+- Waiting page — polls /portal/status/{checkoutId} until the payment lands.
      */
     public function wait(string $checkoutId)
     {
@@ -117,7 +117,7 @@ class PortalController extends Controller
     }
 
     /**
-     * JSON status — polled by the wait page every 3s.
+- JSON status — polled by the wait page every 3s.
      */
     public function status(string $checkoutId)
     {
@@ -137,7 +137,7 @@ class PortalController extends Controller
     }
 
     /**
-     * Success page — payment landed. Kick the client so MAC auth re-runs.
+- Success page — payment landed. Kick the client so MAC auth re-runs.
      */
     public function success(string $checkoutId)
     {
@@ -169,7 +169,7 @@ class PortalController extends Controller
     }
 
     /**
-     * Failure page.
+- Failure page.
      */
     public function error(Request $request)
     {
@@ -179,7 +179,7 @@ class PortalController extends Controller
     }
 
     /**
-     * Voucher form.
+- Voucher form.
      */
     public function voucher()
     {
@@ -187,7 +187,7 @@ class PortalController extends Controller
     }
 
     /**
-     * Redeem a voucher. Stub for now — wire to a Voucher model later.
+- Redeem a voucher. Stub for now — wire to a Voucher model later.
      */
     public function redeemVoucher(Request $request)
 {
@@ -226,8 +226,8 @@ class PortalController extends Controller
 }
 
     /**
-     * Reconnect — user has an active subscription but lost their session.
-     * Kick them so MAC auth re-runs on reconnect.
+- Reconnect — user has an active subscription but lost their session.
+- Kick them so MAC auth re-runs on reconnect.
      */
     public function reconnect(Request $request)
     {
@@ -262,7 +262,7 @@ class PortalController extends Controller
     }
 
     /**
-     * Free trial — 30-minute access, once per day, between 7:00–9:00 AM.
+- Free trial — 30-minute access, once per day, between 7:00–9:00 AM.
      */
     public function freeTrial(Request $request)
     {
@@ -321,8 +321,8 @@ class PortalController extends Controller
     // ------------------------------------------------------------------
 
     /**
-     * Resolve tenant. For now, first tenant.
-     * Later: use tenant.resolve middleware keyed off NAS IP.
+- Resolve tenant. For now, first tenant.
+- Later: use tenant.resolve middleware keyed off NAS IP.
      */
     protected function currentTenant(): Tenant
     {
@@ -336,8 +336,8 @@ class PortalController extends Controller
     }
 
     /**
-     * Capture MAC + IP from query params and persist in session so that
-     * subsequent page views and POST actions know which client this is.
+- Capture MAC + IP from query params and persist in session so that
+- subsequent page views and POST actions know which client this is.
      */
     protected function rememberClient(Request $request): void
     {

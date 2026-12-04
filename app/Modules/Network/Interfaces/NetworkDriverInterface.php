@@ -16,5 +16,7 @@ interface NetworkDriverInterface
 
     public function getActiveSession(string $identity): ?array;
 
+    public function resetHotspotHost(string $identity, ?string $ipAddress = null): void;
+
     public function disconnectUser(string $identity): void;
 }

@@ -3,12 +3,14 @@
 namespace Modules\Network\Services;
 
 use App\Core\Abstract\BaseService;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Modules\Billing\Models\Subscription;
 use Modules\Customer\Models\Customer;
 use Modules\Network\Events\ServiceDeprovisioned;
 use Modules\Network\Events\ServiceProvisioned;
 use Modules\Network\Interfaces\NetworkDriverInterface;
+use RuntimeException;
 use Throwable;
 
 class ProvisioningService extends BaseService
@@ -18,126 +20,169 @@ class ProvisioningService extends BaseService
     ) {}
 
     /**
-     * End-to-end onboarding for a subscription.
-     *
-     * The driver handles the technical plumbing (RADIUS, MikroTik, …).
-     * This service owns the ordering and the outcome event.
+     * Provision credentials, bandwidth, and session state for a new subscription.
      */
     public function provisionCustomerService(Subscription $subscription): void
     {
-        $customer = $subscription->customer;
-        $plan     = $subscription->plan;
+        $customer  = $subscription->customer;
+        $plan      = $subscription->plan;
+        $identity  = $this->resolveCustomerIdentity($customer, 'provisioning');
+        $bandwidth = $this->resolvePlanBandwidth($subscription, $customer, $plan);
 
-        if (! $customer || ! $plan) {
-            Log::error('ProvisioningService: subscription missing customer or plan.', [
-                'subscription_id' => $subscription->id,
+        $context = [
+            'tenant_id'       => $subscription->tenant_id,
+            'subscription_id' => $subscription->id,
+            'customer_id'     => $customer->id,
+            'plan_id'         => $plan->id,
+            'mac_address'     => $identity,
+            'bandwidth_limit' => $bandwidth,
+        ];
+
+        $this->runOperation('provisioning', $context, function () use ($customer, $subscription, $identity, $bandwidth, $context): void {
+            $this->driver->authenticateUser($identity, [
+                'password'  => $identity, // MAC-as-password
+                'tenant_id' => $customer->tenant_id,
             ]);
-            return;
-        }
 
-        if (! $customer->mac_address) {
-            Log::error("ProvisioningService: customer {$customer->id} has no MAC address.");
-            return;
-        }
+            $this->driver->updateBandwidth($identity, $bandwidth);
+            $this->driver->resetHotspotHost($identity);
+            $this->driver->disconnectUser($identity);
 
-        $identity = $customer->mac_address;
-
-        try {
-            $this->transactional(function () use ($customer, $plan, $subscription, $identity) {
-                // 1. Ensure RADIUS credentials exist. Idempotent.
-                $this->driver->authenticateUser($identity, [
-                    'password'  => $identity, // MAC-as-password
-                    'tenant_id' => $customer->tenant_id,
-                ]);
-
-                // 2. Apply the plan's bandwidth profile.
-                $this->driver->updateBandwidth(
-                    $identity,
-                    $plan->bandwidth_limit ?? 'default'
-                );
-
-                // 3. Kick any stale session so the new rules take effect now.
-                $this->driver->disconnectUser($identity);
-
-                // 4. Outcome event — deferred to commit.
+            DB::afterCommit(static function () use ($customer, $subscription): void {
                 event(new ServiceProvisioned($customer, $subscription));
-
-                $this->logActivity(
-                    "Provisioned customer {$customer->id} (MAC: {$identity}, plan: {$plan->id})"
-                );
             });
-        } catch (Throwable $e) {
-            Log::error('ProvisioningService: provisioning failed.', [
-                'subscription_id' => $subscription->id,
-                'customer_id'     => $customer->id,
-                'plan_id'         => $plan->id,
-                'error'           => $e->getMessage(),
-            ]);
-            throw $e;
-        }
+
+            $this->logActivity(
+                "Provisioned customer {$customer->id} (MAC: {$identity}, plan: {$subscription->plan_id})",
+                $context
+            );
+        });
     }
 
     /**
-     * Deprovision: disable RADIUS, kick the session, fire the outcome event.
+     * Suspend credentials, disconnect active sessions, and emit deprovisioned event.
      */
     public function deprovisionCustomerService(Customer $customer, string $reason = 'churn'): void
     {
-        if (! $customer->mac_address) {
-            Log::error("ProvisioningService: customer {$customer->id} has no MAC address.");
-            return;
-        }
+        $identity = $this->resolveCustomerIdentity($customer, 'deprovisioning');
 
-        $identity = $customer->mac_address;
+        $context = [
+            'tenant_id'   => $customer->tenant_id,
+            'customer_id' => $customer->id,
+            'mac_address' => $identity,
+            'reason'      => $reason,
+        ];
 
-        try {
-            $this->transactional(function () use ($customer, $reason, $identity) {
-                // 1. Disable RADIUS so the customer can't re-auth.
-                $this->driver->suspendUser($identity);
+        $this->runOperation('deprovisioning', $context, function () use ($customer, $reason, $identity, $context): void {
+            $this->driver->suspendUser($identity);
+            $this->driver->disconnectUser($identity);
 
-                // 2. Kick them off right now.
-                $this->driver->disconnectUser($identity);
-
-                // 3. Outcome event.
+            DB::afterCommit(static function () use ($customer, $reason): void {
                 event(new ServiceDeprovisioned($customer, $reason));
-
-                $this->logActivity(
-                    "Deprovisioned customer {$customer->id} (MAC: {$identity}, reason: {$reason})"
-                );
             });
+
+            $this->logActivity(
+                "Deprovisioned customer {$customer->id} (MAC: {$identity}, reason: {$reason})",
+                $context
+            );
+        });
+    }
+
+    /**
+     * Restore a previously suspended customer without re-applying bandwidth.
+     */
+    public function restoreCustomerService(Customer $customer): void
+    {
+        $identity = $this->resolveCustomerIdentity($customer, 'restoration');
+
+        $context = [
+            'tenant_id'   => $customer->tenant_id,
+            'customer_id' => $customer->id,
+            'mac_address' => $identity,
+        ];
+
+        $this->runOperation('restoration', $context, function () use ($customer, $identity, $context): void {
+            $this->driver->resumeUser($identity);
+
+            $this->logActivity(
+                "Restored customer {$customer->id} (MAC: {$identity})",
+                $context
+            );
+        });
+    }
+
+    /**
+     * Execute a driver mutation inside a transaction with consistent error logging.
+     *
+     * @param  array<string, mixed>  $context
+     */
+    protected function runOperation(string $action, array $context, callable $callback): void
+    {
+        try {
+            $this->transactional($callback);
         } catch (Throwable $e) {
-            Log::error('ProvisioningService: deprovisioning failed.', [
-                'customer_id' => $customer->id,
-                'reason'      => $reason,
-                'error'       => $e->getMessage(),
+            Log::error("ProvisioningService: {$action} failed.", $context + [
+                'error' => $e->getMessage(),
             ]);
+
             throw $e;
         }
     }
 
     /**
-     * Restore a previously suspended customer.
-     * No bandwidth re-application — the subscription is intact.
+     * Resolve and validate the subscription's service plan bandwidth setting.
      */
-    public function restoreCustomerService(Customer $customer): void
+    protected function resolvePlanBandwidth(Subscription $subscription, Customer $customer, mixed $plan): string
     {
-        if (! $customer->mac_address) {
-            Log::error("ProvisioningService: customer {$customer->id} has no MAC address.");
-            return;
-        }
+        if (! $plan) {
+            $message = "Subscription {$subscription->id} is missing a service plan.";
 
-        $identity = $customer->mac_address;
-
-        try {
-            $this->transactional(function () use ($customer, $identity) {
-                $this->driver->resumeUser($identity);
-                $this->logActivity("Restored customer {$customer->id} (MAC: {$identity})");
-            });
-        } catch (Throwable $e) {
-            Log::error('ProvisioningService: restore failed.', [
-                'customer_id' => $customer->id,
-                'error'       => $e->getMessage(),
+            Log::error("ProvisioningService: {$message}", [
+                'subscription_id' => $subscription->id,
+                'customer_id'     => $customer->id,
+                'plan_id'         => $subscription->plan_id,
             ]);
-            throw $e;
+
+            throw new RuntimeException($message);
         }
+
+        return $plan->bandwidth_limit ?? 'default';
+    }
+
+    /**
+     * Resolve and normalize the customer's MAC identity or throw a clear error.
+     */
+    protected function resolveCustomerIdentity(?Customer $customer, string $action): string
+    {
+        if (! $customer) {
+            $message = "Cannot complete {$action}: customer record is missing.";
+            Log::error("ProvisioningService: {$message}");
+            throw new RuntimeException($message);
+        }
+
+        $mac = strtoupper(trim((string) $customer->mac_address));
+
+        if ($mac === '') {
+            $message = "Customer {$customer->id} has no MAC address for {$action}.";
+
+            Log::error("ProvisioningService: {$message}", [
+                'tenant_id'   => $customer->tenant_id,
+                'customer_id' => $customer->id,
+            ]);
+
+            throw new RuntimeException($message);
+        }
+
+        return $mac;
+    }
+
+    /**
+     * Record provisioning activity in the application log.
+     *
+     * @param  array<string, mixed>  $context
+     */
+    protected function logActivity(string $message, array $context = []): void
+    {
+        Log::info($message, $context);
     }
 }

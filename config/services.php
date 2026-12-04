@@ -34,5 +34,11 @@ return [
             'channel' => env('SLACK_BOT_USER_DEFAULT_CHANNEL'),
         ],
     ],
+    'mikrotik' => [
+    'host' => env('MIKROTIK_HOST', '192.168.1.143'),
+    'user' => env('MIKROTIK_SSH_USER', 'admin'),
+    'key' => env('MIKROTIK_SSH_KEY', '/var/www/.ssh/id_mikrotik'),
+    'timeout' => (int) env('MIKROTIK_SSH_TIMEOUT', 5),
+ ],
 
 ];
